@@ -1,5 +1,5 @@
 
-param agentCount int = 1
+param agentCount int = 3
 param agentVMSize string = 'Standard_D2als_v7'
 param clusterName string
 param location string

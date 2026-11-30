@@ -1,9 +1,6 @@
 name: AKS Auto-Start
 
 on:
-  schedule:
-    # 13:00 UTC = 7am MDT (summer) / 6am MST (winter)
-    - cron: '0 13 * * *'
   workflow_dispatch:
 
 permissions:

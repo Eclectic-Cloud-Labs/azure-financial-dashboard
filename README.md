@@ -13,7 +13,7 @@ Azure SQL (Entra federated) → Azure OpenAI (gpt-5-mini, managed identity) → 
 
 Timer → Azure Functions (ingestion) → ADLS Gen2 bronze/silver/gold → Azure SQL
 
-[Diagram](./docs/Findash-model.drawio.png)
+![Diagram](./docs/Findash-model.drawio.png)
 
 ### Workflows ('.github/workflows/'):
 - 'infra-pr.yml' runs 'bicep what-if' on PRs touching 'infra/**'. Catches accidental resource deletions before merge instead of after.
