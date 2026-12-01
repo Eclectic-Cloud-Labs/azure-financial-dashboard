@@ -3,7 +3,7 @@ End to end React dashboard providing information about public investment markets
 
 **Business Application:** a tool for financial advisors. Advisors manage clients and their portfolios with AI generating reports based on  holdings and risk. Users are able to see stock information and indicators as well. 
 
-Live demo: https://blue-sand-0d706770f.4.azurestaticapps.net (sign-in by invite)
+Live demo: retired to save cost (about $200 a month). All infrastructure is defined in Bicep and can be redeployed from [infra/main.bicep](./infra/main.bicep). Screenshots below.
 
 ![dashboard-screenshot](docs/home-screenshot.png)
 
@@ -19,7 +19,19 @@ Timer → Azure Functions (ingestion) → ADLS Gen2 bronze/silver/gold → Azure
 - 'infra-pr.yml' runs 'bicep what-if' on PRs touching 'infra/**'. Catches accidental resource deletions before merge instead of after.
 - 'infra-deploy.yml' deploys on push to main at subscription scope, since 'main.bicep' creates its own resource group. The APIM shared secret is injected inline from an Actions secret rather than living in the committed '.bicepparam'.
 - 'web-deploy.yml' builds and deploys the React app to Static Web Apps on changes to 'src/web/**'. This is the only workflow using a stored credential, since SWA requires a deployment token instead of OIDC.
-- 'aks-autostart.yml' and 'aks-autostop.yml' run the cluster roughly 7am to midnight Mountain Time. Both check 'powerState.code' before acting, so a run is only red when something actually failed. Node uptime is the single largest cost lever in the architecture.
+- 'aks-autostart.yml' starts the cluster on demand (manual trigger only) and 'aks-autostop.yml' stops it every night at midnight Mountain Time as a safety net. Both check 'powerState.code' before acting, so a run is only red when something actually failed. Node uptime is the single largest cost lever in the architecture.
+
+
+## Observability (Dynatrace)
+- Findash had no working observability. The Azure Monitor OpenTelemetry SDK started up fine in the pod, but nothing ever reached Application Insights. I deployed Dynatrace on the AKS cluster to get full visibility with no changes to application code, and later traced the App Insights failure to my own hardening in Bicep. The local auth was disabled on App Insights, but the API's identity had no Monitoring Metrics Publisher role and sent no credential.
+
+- I installed the Dynatrace Operator with Helm, fixed a CPU shortage that blocked scheduling, switched agent delivery from the CSI driver to Kubernetes image volumes, and got distributed traces across APIM, Entra ID and Azure OpenAI. Then I built DQL queries and a service health dashboard.
+
+- I found that the Azure OpenAI call is about 84% of AI endpoint latency, almost a full second of every request goes to fetching Entra ID signing keys and tokens again, and a 500 on /advice/ask traced to an unhandled content filter error at main.py line 90.
+
+Full write up: [monitoring/dynatrace](./monitoring/dynatrace/README.md)
+
+![Dynatrace dashboard](docs/dashboard.png)
 
 
 ## API Endpoint Reference
@@ -126,12 +138,14 @@ The following were deliberately deferred with documented reasons.
 - Rate limiting ('rate-limit-by-key') - was not supported on APIM Consumption SKU. The policy pattern was designed but requires standard+ tier (~$150/mo).
 - Response caching -  APIM Consumption built in cache unavailable that required external Redis.
 - Kubernetes NetworkPolicies - The cluster was provisioned without a network policy engine ('network-policy=none'). This would require recreating the cluster. In an enterprise build, the cluster would be built with '--network-policy azure', default deny ingress/egress per namespace, and explicit allow rules for ingress to API, API to SQL, API to OpenAI, and  API to Key Vault.
-- Observability custom events - Azure Monitor OpenTelemetry was wired into FastAPI, env var was confirmed in the pod with the SDK initializing. Issues came when trying query's on Application Insights as telemetry doesn't reach the workspace. Debug was deferred. Function App's App Insights wiring is working.
 - Completed Advisor feature - current Clients page is a UI demo with hardcoded sample clients. Real build would include SQL schema for clients/portfolios/holdings, CRUD endpoints, Entra app role based data filtering (which is currently in place but not used and can be included in the JWT claims), and risk profile mismatch detection is a v2 scope.
 - RAG endpoint - Azure AI Search index  and a grounded retrieval is designed but not built. Also a v2 scope.
-- AKS over App Service or Container Apps for the API. App Service would have hosted the FastAPI container with less setup, and Container Apps would have handled scaling with no cluster to manage. Chose AKS because Kubernetes is the knowledge gap I wanted to close: pods, services, ingress, probes, rolling updates, workload identity, and kubectl debugging. Costs more and takes longer than the alternatives, which is the point for a learning project. Project 1 covered the data plane with Databricks and ADF; this one covers the app plane.
+- AKS over App Service or Container Apps for the API. App Service would have hosted the FastAPI container with less setup, and Container Apps wo    uld have handled scaling with no cluster to manage. Chose AKS because Kubernetes is the knowledge gap I wanted to close: pods, services, ingress, probes, rolling updates, workload identity, and kubectl debugging. Costs more and takes longer than the alternatives, which is the point for a learning project. Project 1 covered the data plane with Databricks and ADF; this one covers the app plane.
 - Validate JWT in APIM and again in the pod using defense in depth. If someone bypasses APIM, the pod rejects. Also lets local dev (‘DISABLE_APIM_CHECK=true’) work without needing APIM in the loop.
 - Deliberate SKU cost tradeoffs: APIM Consumption over Developer ($50/mo saved), AKS Free control plane, nightly auto stop with Github Actions, private endpoint deployed and destroyed via deployment stack ($22/mo saved).
 - Static Web Apps over App Service for the frontend - SWA Free tier handles React and Vite builds natively, deploys from GitHub Actions on every push, and gives a free public HTTPS URL. App Service would require a container image, a deploy pipeline, and $0 to $13 a month for the plan. SWA’s one limitation (deployment-token auth instead of OIDC) is one of the downsides.
+
+Update - Nov 30 
+- Observability custom events - Azure Monitor OpenTelemetry was wired into FastAPI, env var was confirmed in the pod with the SDK initializing. Issues came when trying query's on Application Insights as telemetry doesn't reach the workspace. Root cause found later: App Insights has local auth disabled, and the API's identity had no Monitoring Metrics Publisher role and sent no credential, so every export was rejected. The Function App works because it uses Entra auth. Observability for the API was added with Dynatrace, see [monitoring/dynatrace](./monitoring/dynatrace/README.md).
 
 

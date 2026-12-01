@@ -143,6 +143,8 @@ module functionApp 'modules/compute/functionapp.bicep' = {
     applicationInsightsName: applicationInsightsName
     logAnalyticsName: logAnalytics.name
     keyVaultName: keyVaultName
+    // API pod identity needs Monitoring Metrics Publisher to send telemetry, since App Insights has local auth disabled
+    podIdentityPrincipalId: userAsgIdentity.outputs.principalId
   }
   dependsOn: [
     // ADLS Storage because FunctionApp MI needs access to this from role asg 

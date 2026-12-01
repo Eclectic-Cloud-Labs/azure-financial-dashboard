@@ -6,6 +6,8 @@ param storageName string
 param logAnalyticsName string
 param applicationInsightsName string
 param keyVaultName string
+@description('Principal ID of the API pod workload identity. Granted Monitoring Metrics Publisher so the API can send telemetry to App Insights with Entra auth.')
+param podIdentityPrincipalId string
 
 resource functionApp 'Microsoft.Web/sites@2023-12-01' = {
   name: functionAppName
@@ -152,6 +154,21 @@ resource roleAssignmentAppInsights 'Microsoft.Authorization/roleAssignments@2022
       '3913510d-42f4-4e42-8a64-420c390055eb'
     )
     principalId: functionApp.identity.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+// App Insights has DisableLocalAuth: true, so the API pod can only send telemetry with Entra auth.
+// Without this role, every export from the API was rejected and nothing reached the workspace.
+resource roleAssignmentAppInsightsPod 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(applicationInsights.id, podIdentityPrincipalId, 'Monitoring Metrics Publisher')
+  scope: applicationInsights
+  properties: {
+    roleDefinitionId: subscriptionResourceId(
+      'Microsoft.Authorization/roleDefinitions',
+      '3913510d-42f4-4e42-8a64-420c390055eb'
+    )
+    principalId: podIdentityPrincipalId
     principalType: 'ServicePrincipal'
   }
 }
